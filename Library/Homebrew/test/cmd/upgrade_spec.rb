@@ -39,4 +39,35 @@ RSpec.describe Homebrew::Cmd::UpgradeCmd do
       .and be_a_failure
     expect(HOMEBREW_CELLAR/"testball/0.1").not_to exist
   end
+
+  it "links newer version when upgrade was interrupted", :integration_test do
+    setup_test_formula "testball"
+
+    # Install the formula normally first
+    brew "install", "testball"
+
+    # Create an older version directory to simulate previous install
+    old_version_dir = HOMEBREW_CELLAR/"testball/0.0.1"
+    old_version_dir.mkpath
+    (old_version_dir/"bin").mkpath
+
+    # Unlink current version to simulate interrupted state
+    Formula["testball"].linked_keg.unlink
+
+    # Link the older version instead
+    Keg.new(old_version_dir).link
+
+    # Now testball 0.1 is installed but 0.0.1 is linked (interrupted upgrade scenario)
+    expect(Formula["testball"].installed_kegs).to be_any { |k| k.version.to_s == "0.1" }
+    expect(Formula["testball"].linked_version.to_s).to eq("0.0.1")
+
+    # Check that Formula#outdated? now detects this case
+    expect(Formula["testball"]).to be_outdated
+
+    # Run upgrade - it should detect and fix the situation
+    expect { brew "upgrade" }.to be_a_success
+
+    # Verify the newer version is now linked
+    expect(Formula["testball"].linked_version.to_s).to eq("0.1")
+  end
 end
